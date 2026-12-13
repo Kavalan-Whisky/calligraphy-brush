@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>書法筆觸模擬 Calligraphy Brush</title>
+<meta name="description" content="以滑鼠、手指或觸控筆在宣紙、格紙與黑底金字上練習書法，筆觸依速度與壓力變化，帶有墨暈效果。">
+<style>
+:root{--bg:#171310;--panel:#241d17;--panel2:#2f261e;--ink:#f3ead9;--muted:#b8a88f;--accent:#c8402a;--gold:#d4af37;--line:#453729;--radius:14px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:radial-gradient(1200px 600px at 50% -10%,#33271c,#171310 60%);color:var(--ink);min-height:100vh}
+header{padding:16px 16px 8px;max-width:980px;margin:0 auto}
+h1{margin:0;font-size:clamp(24px,6vw,38px);letter-spacing:.06em}
+h1 .en{color:var(--gold);font-size:.5em;letter-spacing:.2em;text-transform:uppercase;vertical-align:middle}
+.sub{color:var(--muted);margin:6px 0 0;font-size:14px;line-height:1.7}
+main{max-width:980px;margin:0 auto;padding:10px 12px 24px;display:grid;gap:12px}
+.stage{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px;box-shadow:0 14px 36px rgba(0,0,0,.45)}
+.paper-wrap{position:relative;border-radius:8px;overflow:hidden;line-height:0}
+.paper-wrap canvas{display:block;width:100%;height:auto}
+#inkCanvas{position:absolute;inset:0;touch-action:none;cursor:crosshair}
+.status{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;padding:9px 2px 0;color:var(--muted);font-size:13px;line-height:1.5}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px}
+.panel h2{margin:0 0 10px;font-size:15px;letter-spacing:.1em;color:var(--gold)}
+.choices{display:flex;flex-wrap:wrap;gap:8px}
+.choice{appearance:none;border:2px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:12px;padding:9px 13px;font-size:14px;cursor:pointer;min-height:44px}
+.choice[aria-pressed="true"]{border-color:var(--accent);background:#3d2c22;box-shadow:0 0 0 2px rgba(200,64,42,.35)}
+.choice .glyph{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif;font-size:20px;margin-right:2px}
+.sliders{display:grid;gap:12px}
+.sliders label{display:grid;grid-template-columns:86px 1fr 52px;align-items:center;gap:10px;font-size:14px;color:var(--muted)}
+.sliders b{color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{accent-color:var(--accent);width:100%}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px}
+.btn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:999px;padding:9px 15px;font-size:14px;cursor:pointer;min-height:42px}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.btn:disabled{opacity:.4;cursor:default}
+footer{max-width:980px;margin:0 auto;padding:0 16px 28px;color:var(--muted);font-size:12.5px;line-height:1.7}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#241d17;border:1px solid var(--gold);color:var(--ink);padding:10px 18px;border-radius:999px;font-size:14px;opacity:0;pointer-events:none;transition:.25s;z-index:9;max-width:92vw;text-align:center}
+.toast.show{opacity:1;transform:translateX(-50%)}
+@media(min-width:820px){main{grid-template-columns:1fr 300px;align-items:start}.stage{position:sticky;top:12px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🖌️ 書法筆觸模擬 <span class="en">Calligraphy Brush</span></h1>
+  <p class="sub">用滑鼠、手指或觸控筆直接在紙上寫：寫得慢，筆鋒沉穩、墨色濃潤還會微微暈開；寫得快，筆觸自然變細、帶出飛白。支援觸控筆壓感的裝置會依真實壓力改變粗細。</p>
+</header>
+<main>
+  <section class="stage" aria-label="書寫區">
+    <div class="paper-wrap">
+      <canvas id="bgCanvas" width="880" height="880"></canvas>
+      <canvas id="inkCanvas" width="880" height="880"></canvas>
+    </div>
+    <div class="status"><span id="hint">在紙上按住拖曳即可書寫 ✍️</span><span id="strokeInfo"></span></div>
+  </section>
+  <div style="display:grid;gap:12px">
+    <section class="panel" aria-label="紙張">
+      <h2>📜 紙張</h2>
+      <div class="choices" id="paperChoices"></div>
+    </section>
+    <section class="panel" aria-label="臨摹範字">
+      <h2>🔤 臨摹範字</h2>
+      <div class="choices" id="templateChoices"></div>
+      <p class="sub" style="font-size:12.5px">選一個範字，紙上會出現淡淡的描紅字形與米字格，照著筆順描寫練習。</p>
+    </section>
+    <section class="panel" aria-label="筆墨調整">
+      <h2>🎚️ 筆墨調整</h2>
+      <div class="sliders">
+        <label>筆鋒大小 <input type="range" id="sizeRange" min="6" max="72" step="1" value="34"> <b id="sizeVal"></b></label>
+        <label>墨色濃度 <input type="range" id="inkRange" min="15" max="100" step="1" value="88"> <b id="inkVal"></b></label>
+        <label>墨暈程度 <input type="range" id="bleedRange" min="0" max="100" step="1" value="45"> <b id="bleedVal"></b></label>
+      </div>
+    </section>
+    <section class="panel" aria-label="操作">
+      <h2>🛠️ 操作</h2>
+      <div class="toolbar">
+        <button class="btn" id="btnUndo">↩️ 復原一筆</button>
+        <button class="btn" id="btnRedo">↪️ 重做</button>
+        <button class="btn" id="btnClear">🧹 清空紙面</button>
+        <button class="btn primary" id="btnPng">🖼️ 匯出 PNG</button>
+      </div>
+    </section>
+  </div>
+</main>
+<footer>
+  <p>免責聲明：本網站為非營利、僅供教育與娛樂用途的靜態小工具，筆觸模擬為程式近似效果，不代表真實毛筆與宣紙的物理表現，也不能取代書法教師的指導。所有書寫內容只保留在你的瀏覽器中，不會上傳到任何伺服器；範字字形由你的裝置字體呈現。</p>
+</footer>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+(function(){
+var SIZE = 880;
+
+var PAPERS = {
+  xuan:  { name:"宣紙",     icon:"📜", bg:"#f5eedd", grid:null,      ink:[26,22,20],    guide:"rgba(200,64,42,.16)",  frame:"#c8402a" },
+  grid:  { name:"格紙",     icon:"▦",  bg:"#fbf7ec", grid:"#d98c7a", ink:[26,22,20],    guide:"rgba(200,64,42,.20)",  frame:"#c8402a" },
+  black: { name:"黑底金字", icon:"🌑", bg:"#14120f", grid:null,      ink:[212,175,55],  guide:"rgba(212,175,55,.18)", frame:"#d4af37" }
+};
+var PAPER_ORDER = ["xuan","grid","black"];
+
+var TEMPLATES = [
+  { char:"",   name:"自由書寫", hint:"不設範字，隨意揮毫" },
+  { char:"永", name:"永", hint:"永字八法：點、橫、豎、鉤、提、撇、短撇、捺" },
+  { char:"山", name:"山", hint:"中豎挺拔，左右兩豎略短" },
+  { char:"水", name:"水", hint:"中豎鉤為主，左右撇捺呼應" },
+  { char:"心", name:"心", hint:"臥鉤舒展，三點呼應" },
+  { char:"風", name:"風", hint:"外框穩重，內部撇捺展開" },
+  { char:"月", name:"月", hint:"撇起筆，橫折鉤收尾" },
+  { char:"書", name:"書", hint:"橫畫排疊，豎筆貫穿" },
+  { char:"道", name:"道", hint:"走之底一波三折" }
+];
+
+var state = {
+  paper: "xuan",
+  template: "永",
+  brushSize: 34,
+  inkDensity: 0.88,
+  bleed: 0.45,
+  strokes: [],     // [{points:[{x,y,t,pressure}], size, density, bleed, ink:[r,g,b]}]
+  redoStack: []
+};
+var HISTORY_LIMIT = 200;
+
+/* ---------- brush physics ---------- */
+function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+// Stroke width from writing speed (px/ms), base brush size and pen pressure.
+// Slow strokes pool ink and swell; fast strokes thin out. Real pen pressure
+// (0..1, when the device reports it) scales the width further.
+function widthForSpeed(speed, baseSize, pressure){
+  var s = Math.max(0, speed || 0);
+  var factor = clamp(1.25 - s * 0.42, 0.22, 1.25);
+  if (typeof pressure === "number" && pressure > 0){
+    factor *= 0.45 + pressure * 0.85;
+  }
+  return Math.max(1, baseSize * factor);
+}
+// Ink alpha: pooling at low speed makes the mark darker.
+function alphaForSpeed(speed, density){
+  var s = Math.max(0, speed || 0);
+  return clamp(density * clamp(1.15 - s * 0.30, 0.45, 1.15), 0.02, 1);
+}
+// Chaikin corner-cutting smoothing; endpoints are preserved.
+function smoothPoints(points, iterations){
+  if (!points || points.length < 3) return (points || []).slice();
+  var pts = points.slice();
+  var rounds = iterations === undefined ? 2 : iterations;
+  for (var r=0;r<rounds;r++){
+    var out = [pts[0]];
+    for (var i=0;i<pts.length-1;i++){
+      var a = pts[i], b = pts[i+1];
+      out.push(lerpPoint(a,b,0.25));
+      out.push(lerpPoint(a,b,0.75));
+    }
+    out.push(pts[pts.length-1]);
+    pts = out;
+  }
+  return pts;
+}
+function lerpPoint(a, b, t){
+  return {
+    x: a.x + (b.x-a.x)*t,
+    y: a.y + (b.y-a.y)*t,
+    t: (a.t||0) + ((b.t||0)-(a.t||0))*t,
+    pressure: (a.pressure||0) + ((b.pressure||0)-(a.pressure||0))*t
+  };
+}
+function speedBetween(a, b){
+  var dt = Math.max(1, (b.t||0) - (a.t||0));
+  var dx = b.x-a.x, dy = b.y-a.y;
+  return Math.sqrt(dx*dx+dy*dy) / dt;
+}
+function inkColorForPaper(paper){
+  var p = PAPERS[paper] || PAPERS.xuan;
+  return p.ink.slice();
+}
+function inkRgba(ink, alpha){
+  return "rgba("+ink[0]+","+ink[1]+","+ink[2]+","+clamp(alpha,0,1).toFixed(3)+")";
+}
+
+/* ---------- stroke model ---------- */
+function addStroke(points, opts){
+  opts = opts || {};
+  if (!points || !points.length) return null;
+  var stroke = {
+    points: points.map(function(p){ return {x:p.x, y:p.y, t:p.t||0, pressure:p.pressure||0}; }),
+    size: opts.size === undefined ? state.brushSize : opts.size,
+    density: opts.density === undefined ? state.inkDensity : opts.density,
+    bleed: opts.bleed === undefined ? state.bleed : opts.bleed,
+    ink: opts.ink ? opts.ink.slice() : inkColorForPaper(state.paper)
+  };
+  state.strokes.push(stroke);
+  if (state.strokes.length > HISTORY_LIMIT) state.strokes.shift();
+  state.redoStack = [];
+  redrawInk();
+  syncUI();
+  return stroke;
+}
+function undo(){
+  if (!state.strokes.length) return false;
+  state.redoStack.push(state.strokes.pop());
+  redrawInk(); syncUI();
+  return true;
+}
+function redo(){
+  if (!state.redoStack.length) return false;
+  state.strokes.push(state.redoStack.pop());
+  redrawInk(); syncUI();
+  return true;
+}
+function clearAll(){
+  if (!state.strokes.length) return false;
+  state.redoStack = state.strokes.slice().reverse();
+  state.strokes = [];
+  redrawInk(); syncUI();
+  return true;
+}
+function setPaper(paper){
+  if (!PAPERS[paper]) return false;
+  state.paper = paper;
+  drawBackground(); syncUI();
+  return true;
+}
+function setTemplate(ch){
+  var found = TEMPLATES.some(function(t){ return t.char === ch; });
+  if (!found) return false;
+  state.template = ch;
+  drawBackground(); syncUI();
+  return true;
+}
+
+/* ---------- canvases ---------- */
+var bgCanvas = document.getElementById("bgCanvas");
+var inkCanvas = document.getElementById("inkCanvas");
+function getCtx(c){ try { return c && c.getContext ? c.getContext("2d") : null; } catch(e){ return null; } }
+var bgCtx = getCtx(bgCanvas);
+var inkCtx = getCtx(inkCanvas);
+
+// Deterministic pseudo-random for paper fibres (stable across redraws).
+function seeded(i){ var v = Math.sin(i*127.1+311.7)*43758.5453; return v - Math.floor(v); }
+
+function drawBackground(){
+  if (!bgCtx) return;
+  var paper = PAPERS[state.paper];
+  bgCtx.fillStyle = paper.bg;
+  bgCtx.fillRect(0,0,SIZE,SIZE);
+  // paper fibres / texture
+  bgCtx.lineWidth = 1;
+  for (var i=0;i<420;i++){
+    var x = seeded(i)*SIZE, y = seeded(i+1000)*SIZE, len = 6+seeded(i+2000)*22;
+    var ang = seeded(i+3000)*Math.PI;
+    bgCtx.strokeStyle = state.paper === "black" ? "rgba(212,175,55,.05)" : "rgba(160,130,90,.10)";
+    bgCtx.beginPath();
+    bgCtx.moveTo(x,y);
+    bgCtx.lineTo(x+Math.cos(ang)*len, y+Math.sin(ang)*len);
+    bgCtx.stroke();
+  }
+  var m = 46; // margin
+  // rice-grid (米字格) for grid paper, or faint guide box when a template is on
+  var showGrid = state.paper === "grid" || !!state.template;
+  if (showGrid){
+    var line = paper.grid || (state.paper === "black" ? "rgba(212,175,55,.28)" : "rgba(200,64,42,.30)");
+    bgCtx.strokeStyle = line; bgCtx.lineWidth = 2;
+    bgCtx.strokeRect(m, m, SIZE-2*m, SIZE-2*m);
+    bgCtx.lineWidth = 1; bgCtx.setLineDash([8,7]);
+    bgCtx.beginPath();
+    bgCtx.moveTo(SIZE/2, m); bgCtx.lineTo(SIZE/2, SIZE-m);
+    bgCtx.moveTo(m, SIZE/2); bgCtx.lineTo(SIZE-m, SIZE/2);
+    bgCtx.moveTo(m, m); bgCtx.lineTo(SIZE-m, SIZE-m);
+    bgCtx.moveTo(SIZE-m, m); bgCtx.lineTo(m, SIZE-m);
+    bgCtx.stroke();
+    bgCtx.setLineDash([]);
+  }
+  if (state.template){
+    bgCtx.fillStyle = paper.guide;
+    bgCtx.font = Math.round(SIZE*0.72) + 'px "Noto Serif TC","Songti TC","PMingLiU","Microsoft JhengHei",serif';
+    bgCtx.textAlign = "center";
+    bgCtx.textBaseline = "middle";
+    bgCtx.fillText(state.template, SIZE/2, SIZE/2 + SIZE*0.02);
+  }
+  // seal-like frame corner accent
+  bgCtx.fillStyle = paper.frame;
+  bgCtx.globalAlpha = 0.85;
+  var s = 34;
+  bgCtx.fillRect(SIZE-m-s, SIZE-m-s, s, s);
+  bgCtx.globalAlpha = 1;
+  bgCtx.fillStyle = state.paper === "black" ? "#14120f" : "#fff7ea";
+  bgCtx.font = "bold 20px serif";
+  bgCtx.textAlign = "center"; bgCtx.textBaseline = "middle";
+  bgCtx.fillText("印", SIZE-m-s/2, SIZE-m-s/2+1);
+}
+
+// Stamp-based rendering: overlapping soft discs along the smoothed path.
+function stamp(ctx, x, y, radius, ink, alpha, bleed){
+  if (radius <= 0) return;
+  var outer = radius * (1 + bleed*0.9);
+  if (ctx.createRadialGradient){
+    var g = ctx.createRadialGradient(x, y, radius*0.15, x, y, outer);
+    g.addColorStop(0, inkRgba(ink, alpha));
+    g.addColorStop(Math.max(0.05, 1-bleed*0.55), inkRgba(ink, alpha*0.92));
+    g.addColorStop(1, inkRgba(ink, 0));
+    ctx.fillStyle = g;
+  } else {
+    ctx.fillStyle = inkRgba(ink, alpha);
+  }
+  ctx.beginPath();
+  ctx.arc(x, y, outer, 0, Math.PI*2);
+  ctx.fill();
+}
+function drawStroke(ctx, stroke){
+  var pts = smoothPoints(stroke.points, 2);
+  if (!pts.length) return;
+  if (pts.length === 1){
+    var w0 = widthForSpeed(0, stroke.size, pts[0].pressure);
+    stamp(ctx, pts[0].x, pts[0].y, w0/2, stroke.ink, alphaForSpeed(0, stroke.density), stroke.bleed);
+    return;
+  }
+  for (var i=1;i<pts.length;i++){
+    var a = pts[i-1], b = pts[i];
+    var speed = speedBetween(a,b);
+    var wa = widthForSpeed(speed, stroke.size, a.pressure);
+    var wb = widthForSpeed(speed, stroke.size, b.pressure);
+    var alpha = alphaForSpeed(speed, stroke.density);
+    var dist = Math.hypot(b.x-a.x, b.y-a.y);
+    var step = Math.max(1.5, Math.min(wa, wb) * 0.22);
+    var n = Math.max(1, Math.ceil(dist/step));
+    for (var k=0;k<=n;k++){
+      var t = k/n;
+      var p = lerpPoint(a,b,t);
+      var w = wa + (wb-wa)*t;
+      // ink pooling: slow movement swells the stamp and darkens it
+      var pool = speed < 0.25 ? 1 + (0.25-speed)*0.9 : 1;
+      stamp(ctx, p.x, p.y, (w/2)*pool, stroke.ink, clamp(alpha*pool,0,1), stroke.bleed);
+    }
+  }
+}
+function redrawInk(){
+  if (!inkCtx) return;
+  inkCtx.clearRect(0,0,SIZE,SIZE);
+  state.strokes.forEach(function(s){ drawStroke(inkCtx, s); });
+}
+
+/* ---------- export ---------- */
+function pad2(n){ return (n<10?"0":"")+n; }
+function exportFilename(date){
+  var d = date || new Date();
+  return "書法-" + d.getFullYear() + pad2(d.getMonth()+1) + pad2(d.getDate()) +
+         "-" + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds()) + ".png";
+}
+function exportPNG(){
+  if (!bgCanvas || !inkCanvas) return null;
+  try {
+    var out = document.createElement("canvas");
+    out.width = SIZE; out.height = SIZE;
+    var octx = getCtx(out);
+    if (!octx || !out.toDataURL) return null;
+    drawBackground(); redrawInk();
+    octx.drawImage(bgCanvas, 0, 0);
+    octx.drawImage(inkCanvas, 0, 0);
+    var u = out.toDataURL("image/png");
+    return (typeof u === "string" && u.indexOf("data:") === 0) ? u : null;
+  } catch(e){ return null; }
+}
+function download(href, name){
+  var a = document.createElement("a");
+  a.href = href; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- UI ---------- */
+var toastTimer = null;
+function toast(msg){
+  var el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = msg; el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 2200);
+}
+function syncUI(){
+  var pc = document.getElementById("paperChoices");
+  if (pc) Array.prototype.forEach.call(pc.children, function(b){
+    b.setAttribute("aria-pressed", b.dataset.paper === state.paper ? "true":"false");
+  });
+  var tc = document.getElementById("templateChoices");
+  if (tc) Array.prototype.forEach.call(tc.children, function(b){
+    b.setAttribute("aria-pressed", b.dataset.char === state.template ? "true":"false");
+  });
+  var sv = document.getElementById("sizeVal"); if (sv) sv.textContent = state.brushSize + " px";
+  var iv = document.getElementById("inkVal"); if (iv) iv.textContent = Math.round(state.inkDensity*100) + "%";
+  var bv = document.getElementById("bleedVal"); if (bv) bv.textContent = Math.round(state.bleed*100) + "%";
+  var info = document.getElementById("strokeInfo");
+  if (info) info.textContent = "已寫 " + state.strokes.length + " 筆 · " + PAPERS[state.paper].name +
+    (state.template ? " · 臨摹「"+state.template+"」" : " · 自由書寫");
+  var hint = document.getElementById("hint");
+  if (hint){
+    var t = TEMPLATES.filter(function(x){ return x.char === state.template; })[0];
+    hint.textContent = t && t.char ? "💡 " + t.hint : "在紙上按住拖曳即可書寫 ✍️";
+  }
+  var u = document.getElementById("btnUndo"), r = document.getElementById("btnRedo"), c = document.getElementById("btnClear");
+  if (u) u.disabled = !state.strokes.length;
+  if (r) r.disabled = !state.redoStack.length;
+  if (c) c.disabled = !state.strokes.length;
+}
+function buildChoices(){
+  var pc = document.getElementById("paperChoices");
+  if (pc) PAPER_ORDER.forEach(function(key){
+    var b = document.createElement("button");
+    b.className = "choice"; b.dataset.paper = key;
+    b.setAttribute("aria-pressed", key===state.paper ? "true":"false");
+    b.textContent = PAPERS[key].icon + " " + PAPERS[key].name;
+    b.addEventListener("click", function(){ setPaper(key); toast("已換成" + PAPERS[key].name); });
+    pc.appendChild(b);
+  });
+  var tc = document.getElementById("templateChoices");
+  if (tc) TEMPLATES.forEach(function(t){
+    var b = document.createElement("button");
+    b.className = "choice"; b.dataset.char = t.char;
+    b.setAttribute("aria-pressed", t.char===state.template ? "true":"false");
+    b.innerHTML = t.char
+      ? '<span class="glyph">'+t.char+'</span>'
+      : "✍️ 自由書寫";
+    b.title = t.hint;
+    b.addEventListener("click", function(){ setTemplate(t.char); });
+    tc.appendChild(b);
+  });
+}
+
+/* ---------- pointer input ---------- */
+var current = null; // in-progress stroke points
+function canvasPoint(ev){
+  var rect = inkCanvas.getBoundingClientRect();
+  return {
+    x: (ev.clientX - rect.left) * SIZE / rect.width,
+    y: (ev.clientY - rect.top) * SIZE / rect.height,
+    t: ev.timeStamp || Date.now(),
+    pressure: (ev.pointerType === "pen" && typeof ev.pressure === "number") ? ev.pressure : 0
+  };
+}
+function bind(){
+  buildChoices();
+  if (inkCanvas){
+    inkCanvas.addEventListener("pointerdown", function(ev){
+      ev.preventDefault();
+      if (inkCanvas.setPointerCapture) { try{ inkCanvas.setPointerCapture(ev.pointerId); }catch(e){} }
+      current = [canvasPoint(ev)];
+      // immediate dot so a tap leaves a mark
+      if (inkCtx) drawStroke(inkCtx, {points:current, size:state.brushSize, density:state.inkDensity, bleed:state.bleed, ink:inkColorForPaper(state.paper)});
+    });
+    inkCanvas.addEventListener("pointermove", function(ev){
+      if (!current) return;
+      ev.preventDefault();
+      var events = (ev.getCoalescedEvents && ev.getCoalescedEvents().length) ? ev.getCoalescedEvents() : [ev];
+      var prev = current[current.length-1];
+      events.forEach(function(e){
+        var p = canvasPoint(e);
+        if (Math.hypot(p.x-prev.x, p.y-prev.y) >= 1.2){ current.push(p); prev = p; }
+      });
+      // live preview: redraw committed strokes + current one
+      redrawInk();
+      if (inkCtx) drawStroke(inkCtx, {points:current, size:state.brushSize, density:state.inkDensity, bleed:state.bleed, ink:inkColorForPaper(state.paper)});
+    });
+    function finish(ev){
+      if (!current) return;
+      var pts = current; current = null;
+      addStroke(pts);
+    }
+    inkCanvas.addEventListener("pointerup", finish);
+    inkCanvas.addEventListener("pointercancel", finish);
+  }
+  function slider(id, fn){
+    var el = document.getElementById(id);
+    if (el) el.addEventListener("input", function(){ fn(parseFloat(el.value)); syncUI(); });
+  }
+  slider("sizeRange", function(v){ state.brushSize = clamp(Math.round(v), 6, 72); });
+  slider("inkRange", function(v){ state.inkDensity = clamp(v/100, 0.05, 1); });
+  slider("bleedRange", function(v){ state.bleed = clamp(v/100, 0, 1); });
+  function on(id, fn){ var el=document.getElementById(id); if (el) el.addEventListener("click", fn); }
+  on("btnUndo", function(){ if(!undo()) toast("沒有可以復原的筆畫"); });
+  on("btnRedo", function(){ if(!redo()) toast("沒有可以重做的筆畫"); });
+  on("btnClear", function(){ if(clearAll()) toast("紙面已清空（可按重做救回）"); });
+  on("btnPng", function(){
+    var url = exportPNG();
+    if (url){ download(url, exportFilename()); toast("PNG 已匯出 🖼️"); }
+    else toast("此環境無法匯出 PNG");
+  });
+  document.addEventListener("keydown", function(ev){
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z"){
+      ev.preventDefault(); ev.shiftKey ? redo() : undo();
+    }
+  });
+}
+
+bind();
+drawBackground();
+redrawInk();
+syncUI();
+
+window.__app = {
+  SIZE: SIZE, PAPERS: PAPERS, PAPER_ORDER: PAPER_ORDER, TEMPLATES: TEMPLATES,
+  state: state,
+  clamp: clamp,
+  widthForSpeed: widthForSpeed, alphaForSpeed: alphaForSpeed,
+  smoothPoints: smoothPoints, speedBetween: speedBetween,
+  inkColorForPaper: inkColorForPaper, inkRgba: inkRgba,
+  addStroke: addStroke, undo: undo, redo: redo, clearAll: clearAll,
+  setPaper: setPaper, setTemplate: setTemplate,
+  strokeCount: function(){ return state.strokes.length; },
+  exportFilename: exportFilename, exportPNG: exportPNG,
+  drawBackground: drawBackground, redrawInk: redrawInk
+};
+})();
+</script>
+</body>
+</html>
